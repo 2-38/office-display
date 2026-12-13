@@ -7,6 +7,7 @@ from PIL import Image
 
 import cache
 import geo
+import net
 import tiles
 from fakes import FOREST, LAND, MOTORWAY, WATER, FakeNet, osm_tile
 
@@ -132,3 +133,25 @@ def test_osm_wraps_tile_x(tmp_path):
     osm = tiles.OsmTiles(cache.DiskCache(tmp_path), fake, spacing=0)
     osm.get(2, 5, 1)
     assert fake.calls == ["https://tile.openstreetmap.org/2/1/1.png"]
+
+
+def test_osm_replaces_corrupt_fresh_tile_once(tmp_path):
+    fake = FakeNet()
+    c = cache.DiskCache(tmp_path)
+    key = "osm/6/56/25.png"
+    c.put(key, b"corrupt")
+    osm = tiles.OsmTiles(c, fake, spacing=0)
+    assert osm.get(6, 56, 25).size == (256, 256)
+    assert c.get(key)[0] == osm_tile(6, 56, 25)
+    osm.get(6, 56, 25)
+    assert fake.count("openstreetmap") == 1
+
+
+def test_osm_does_not_fall_back_to_corrupt_stale_tile(tmp_path):
+    fake = FakeNet()
+    fake.fail.append("openstreetmap")
+    c = cache.DiskCache(tmp_path, clock=lambda: 1e12)
+    c.put("osm/6/56/25.png", b"corrupt")
+    osm = tiles.OsmTiles(c, fake, spacing=0)
+    with pytest.raises(net.FetchError):
+        osm.get(6, 56, 25)

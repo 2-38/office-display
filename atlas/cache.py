@@ -1,4 +1,4 @@
-"""Disk cache with a minimum age: fresh entries are never re-fetched, stale ones
+"""Disk cache with a minimum age: valid fresh entries are never re-fetched, stale ones
 are served when the network fails."""
 import os
 import tempfile
@@ -46,6 +46,12 @@ class DiskCache:
     def fetch(self, key, max_age, download, validate=None):
         """Cached bytes when younger than max_age, else download (stale on failure)."""
         hit = self.get(key)
+        if hit is not None and validate is not None:
+            try:
+                validate(hit[0])
+            except Exception:
+                # A damaged entry cannot be used even as an offline fallback.
+                hit = None
         if hit is not None and is_fresh(hit[1], self.clock(), max_age):
             return hit[0]
         try:

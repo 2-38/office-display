@@ -84,3 +84,19 @@ def test_missing_entry_and_failed_fetch_raises(tmp_path):
 
     with pytest.raises(OSError):
         c.fetch("k", DAY, broken)
+
+
+def test_clock_rollback_refreshes_future_entries_but_keeps_offline_fallback(tmp_path):
+    c = cache.DiskCache(tmp_path)
+    c.put("k", b"cached")
+    c.clock = Clock(os.stat(c.path("k")).st_mtime - DAY)
+    attempts = []
+
+    def offline():
+        attempts.append("download")
+        raise OSError("offline")
+
+    assert c.fetch("k", DAY, offline) == b"cached"
+    assert attempts == ["download"]
+    assert c.fetch("k", DAY, lambda: b"updated") == b"updated"
+    assert c.get("k")[0] == b"updated"

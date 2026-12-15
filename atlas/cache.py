@@ -6,7 +6,7 @@ import time
 
 
 def is_fresh(mtime, now, max_age):
-    return now - mtime < max_age
+    return 0 <= now - mtime < max_age
 
 
 class DiskCache:

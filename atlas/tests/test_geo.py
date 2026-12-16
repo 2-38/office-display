@@ -86,3 +86,4 @@ def test_world_pixels_clamp_both_poles_to_mercator_limit(sign):
     pole = geo.world_px(45, sign * 90, 6)
     edge = geo.world_px(45, sign * geo.MAX_LAT, 6)
     assert pole == pytest.approx(edge)
+    assert pole[1] == pytest.approx(0 if sign > 0 else 16384, abs=1e-6)

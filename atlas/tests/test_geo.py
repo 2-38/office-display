@@ -79,3 +79,11 @@ def test_haversine_known_distances():
     assert geo.haversine_km(35.68, 139.77, 35.68, 139.77) == 0
     assert geo.haversine_km(35.68, 139.77, 35.0, 135.75) == pytest.approx(372, rel=0.03)
     assert geo.haversine_km(35.68, 139.77, 48.85, 2.35) == pytest.approx(9712, rel=0.02)
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_world_pixels_clamp_both_poles_to_mercator_limit(sign):
+    pole = geo.world_px(45, sign * 90, 6)
+    edge = geo.world_px(45, sign * geo.MAX_LAT, 6)
+    assert pole == pytest.approx(edge)
+    assert pole[1] == pytest.approx(0 if sign > 0 else 16384, abs=1e-6)

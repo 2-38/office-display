@@ -99,3 +99,11 @@ def test_normalise_label():
     assert weather.normalise_label("晴れ　朝晩　くもり") == "晴れ 朝晩 くもり"
     assert weather.normalise_label("  くもり　　時々  雨 ") == "くもり 時々 雨"
     assert weather.normalise_label("くもり") == "くもり"
+
+
+@pytest.mark.parametrize("raw", ["inf", "-inf", "NaN", "1e400", float("inf"), float("-inf"), float("nan")])
+def test_nonfinite_temps_become_null_without_overflow(raw):
+    w = weather.parse_forecast(forecast(temps=(raw, raw, "14", "22")), "130010", "44132", TODAY)
+    assert w is not None
+    assert w["label"] == "くもり 夜 雨"
+    assert (w["min"], w["max"]) == (None, None)

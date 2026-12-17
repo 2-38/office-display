@@ -6,6 +6,7 @@ and 11:00 reports is [today 09:00, today 00:00, tomorrow 00:00, tomorrow
 09:00], that of the 17:00 report only [tomorrow 00:00, tomorrow 09:00].
 """
 from datetime import datetime, timedelta, timezone
+import math
 
 JST = timezone(timedelta(hours=9))
 FORECAST_URL = "https://www.jma.go.jp/bosai/forecast/data/forecast/{office}.json"
@@ -24,9 +25,12 @@ def normalise_label(text):
 
 def _temp(value):
     try:
-        return int(round(float(str(value).strip())))
+        parsed = float(str(value).strip())
     except (TypeError, ValueError):
         return None
+    if not math.isfinite(parsed):
+        return None
+    return int(round(parsed))
 
 
 def jst_date(epoch):

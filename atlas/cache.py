@@ -62,5 +62,9 @@ class DiskCache:
             if hit is not None:
                 return hit[0]
             raise
-        self.put(key, data)
+        try:
+            self.put(key, data)
+        except OSError:
+            # A full or read-only disk must not discard a valid download.
+            pass
         return data

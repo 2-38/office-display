@@ -100,3 +100,14 @@ def test_clock_rollback_refreshes_future_entries_but_keeps_offline_fallback(tmp_
     assert attempts == ["download"]
     assert c.fetch("k", DAY, lambda: b"updated") == b"updated"
     assert c.get("k")[0] == b"updated"
+
+
+def test_valid_download_survives_cache_write_failure(tmp_path, monkeypatch):
+    disk = cache.DiskCache(tmp_path)
+
+    def no_space(key, data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(disk, "put", no_space)
+    assert disk.fetch("tile", DAY, lambda: b"new") == b"new"
+    assert disk.get("tile") is None

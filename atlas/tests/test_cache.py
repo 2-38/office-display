@@ -100,3 +100,23 @@ def test_clock_rollback_refreshes_future_entries_but_keeps_offline_fallback(tmp_
     assert attempts == ["download"]
     assert c.fetch("k", DAY, lambda: b"updated") == b"updated"
     assert c.get("k")[0] == b"updated"
+
+
+def test_write_failure_only_serves_a_valid_stored_copy(tmp_path, monkeypatch):
+    disk = cache.DiskCache(tmp_path)
+    disk.put("tile", b"old")
+    disk.put("corrupt", b"bad")
+
+    def validate(data):
+        if data == b"bad":
+            raise ValueError("corrupt")
+
+    def no_space(key, data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(disk, "put", no_space)
+    assert disk.fetch("tile", 0, lambda: b"new", validate) == b"old"
+    assert disk.get("tile")[0] == b"old"
+    for key in ("missing", "corrupt"):
+        with pytest.raises(OSError, match="disk full"):
+            disk.fetch(key, 0, lambda: b"new", validate)

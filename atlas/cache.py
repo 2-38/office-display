@@ -62,5 +62,11 @@ class DiskCache:
             if hit is not None:
                 return hit[0]
             raise
-        self.put(key, data)
+        try:
+            self.put(key, data)
+        except OSError:
+            # Never publish bytes that could not be persisted.
+            if hit is None:
+                raise
+            return hit[0]
         return data

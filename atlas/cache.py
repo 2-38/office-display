@@ -65,6 +65,8 @@ class DiskCache:
         try:
             self.put(key, data)
         except OSError:
-            # A full or read-only disk must not discard a valid download.
-            pass
+            # Never publish bytes that could not be persisted.
+            if hit is None:
+                raise
+            return hit[0]
         return data

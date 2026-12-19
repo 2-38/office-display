@@ -95,3 +95,9 @@ def test_polar_extent_uses_the_same_latitude_limit_as_its_centre(lat):
     ext = geo.extent_around(0, lat, 40)
     assert ext == geo.extent_around(0, edge, 40)
     assert geo.normalized(ext, 0, lat) == pytest.approx((0.5, 0.5))
+
+
+@pytest.mark.parametrize("lat", [float("inf"), float("-inf"), float("nan")])
+def test_extent_rejects_nonfinite_input_before_latitude_clamping(lat):
+    with pytest.raises(ValueError, match="latitude"):
+        geo.extent_around(0, lat, 40)

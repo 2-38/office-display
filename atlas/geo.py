@@ -37,6 +37,8 @@ def lonlat(px, py, z):
 
 def extent_around(lon, lat, width_km, aspect=4 / 3):
     """An extent of the given ground width (measured at its centre) around a point."""
+    if not math.isfinite(lat):
+        raise ValueError("latitude must be finite")
     lat = max(-MAX_LAT, min(MAX_LAT, lat))
     cx, cy = merc(lon, lat)
     w = width_km / (EQUATOR_KM * math.cos(math.radians(lat)))

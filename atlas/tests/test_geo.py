@@ -87,3 +87,17 @@ def test_world_pixels_clamp_both_poles_to_mercator_limit(sign):
     edge = geo.world_px(45, sign * geo.MAX_LAT, 6)
     assert pole == pytest.approx(edge)
     assert pole[1] == pytest.approx(0 if sign > 0 else 16384, abs=1e-6)
+
+
+@pytest.mark.parametrize("lat", [-90, 90])
+def test_polar_extent_uses_the_same_latitude_limit_as_its_centre(lat):
+    edge = geo.MAX_LAT if lat > 0 else -geo.MAX_LAT
+    ext = geo.extent_around(0, lat, 40)
+    assert ext == geo.extent_around(0, edge, 40)
+    assert geo.normalized(ext, 0, lat) == pytest.approx((0.5, 0.5))
+
+
+@pytest.mark.parametrize("lat", [float("inf"), float("-inf"), float("nan")])
+def test_extent_rejects_nonfinite_input_before_latitude_clamping(lat):
+    with pytest.raises(ValueError, match="latitude"):
+        geo.extent_around(0, lat, 40)

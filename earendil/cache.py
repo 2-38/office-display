@@ -1,4 +1,4 @@
-"""Disk cache with a minimum age: fresh entries are never re-fetched, stale ones
+"""Disk cache with a minimum age: valid fresh entries are never re-fetched, stale ones
 are served when the network fails. (The same shape as atlas/cache.py.)"""
 import os
 import tempfile
@@ -6,7 +6,7 @@ import time
 
 
 def is_fresh(mtime, now, max_age):
-    return now - mtime < max_age
+    return 0 <= now - mtime < max_age
 
 
 class DiskCache:
@@ -46,6 +46,12 @@ class DiskCache:
     def fetch(self, key, max_age, download, validate=None):
         """Cached bytes when younger than max_age, else download (stale on failure)."""
         hit = self.get(key)
+        if hit is not None and validate is not None:
+            try:
+                validate(hit[0])
+            except Exception:
+                # A damaged entry cannot be used even as an offline fallback.
+                hit = None
         if hit is not None and is_fresh(hit[1], self.clock(), max_age):
             return hit[0]
         try:
@@ -56,5 +62,11 @@ class DiskCache:
             if hit is not None:
                 return hit[0]
             raise
-        self.put(key, data)
+        try:
+            self.put(key, data)
+        except OSError:
+            # Never publish bytes that could not be persisted.
+            if hit is None:
+                raise
+            return hit[0]
         return data

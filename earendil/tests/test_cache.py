@@ -77,3 +77,57 @@ def test_missing_entry_and_failed_fetch_raises(tmp_path):
 
     with pytest.raises(OSError):
         c.fetch("k", DAY, broken)
+
+
+def test_clock_rollback_refreshes_future_entries_but_keeps_offline_fallback(tmp_path):
+    c = cache.DiskCache(tmp_path)
+    c.put("k", b"cached")
+    c.clock = Clock(os.stat(c.path("k")).st_mtime - DAY)
+    attempts = []
+
+    def offline():
+        attempts.append("download")
+        raise OSError("offline")
+
+    assert c.fetch("k", DAY, offline) == b"cached"
+    assert attempts == ["download"]
+    assert c.fetch("k", DAY, lambda: b"updated") == b"updated"
+    assert c.get("k")[0] == b"updated"
+
+
+def test_corrupt_cached_entry_is_refetched_and_not_used_as_fallback(tmp_path):
+    c = cache.DiskCache(tmp_path)
+    c.put("k", b"bad")
+    c.clock = Clock(os.stat(c.path("k")).st_mtime + 1)
+
+    def validate(data):
+        if data == b"bad":
+            raise ValueError("corrupt")
+
+    assert c.fetch("k", DAY, lambda: b"good", validate=validate) == b"good"
+    assert c.get("k")[0] == b"good"
+
+    c.put("k2", b"bad")
+    c.clock = Clock(os.stat(c.path("k2")).st_mtime + 1)
+    with pytest.raises(OSError, match="offline"):
+        c.fetch("k2", DAY, lambda: (_ for _ in ()).throw(OSError("offline")), validate=validate)
+
+
+def test_write_failure_only_serves_a_valid_stored_copy(tmp_path, monkeypatch):
+    disk = cache.DiskCache(tmp_path)
+    disk.put("emblem", b"old")
+    disk.put("corrupt", b"bad")
+
+    def validate(data):
+        if data == b"bad":
+            raise ValueError("corrupt")
+
+    def no_space(key, data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(disk, "put", no_space)
+    assert disk.fetch("emblem", 0, lambda: b"new", validate) == b"old"
+    assert disk.get("emblem")[0] == b"old"
+    for key in ("missing", "corrupt"):
+        with pytest.raises(OSError, match="disk full"):
+            disk.fetch(key, 0, lambda: b"new", validate)

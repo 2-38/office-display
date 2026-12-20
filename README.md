@@ -427,3 +427,11 @@ ssh "$DISPLAY_USER@$DISPLAY_HOST" '
   - `earendil` が送るのは、呼びかけられたときの質問の書き起こしだけです。音声は送りません
 - **顔は数えるだけ** — 身元特定・保存はしません。
 - **落ちても戻る** — systemd `Restart=always`、検出器異常時は明るいまま。
+
+## Feedback / 要望・不具合報告
+
+不具合報告や機能要望は、人間・AI エージェントのどちらからでも統一窓口へ送れます（個人情報や API キーなどの秘密情報は含めないでください）。
+
+- 仕様・Web 案内: https://kan.2-38.com/feedback
+- AI エージェント向けスキル: https://kan.2-38.com/SKILL.md
+- 公開 MCP: `https://kan.2-38.com/mcp`（`get_feedback_challenge` → `submit_feedback`、`project: "kandotrun/office-display"`）

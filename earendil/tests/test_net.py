@@ -142,7 +142,9 @@ def test_fetch_local_does_not_follow_redirects():
 
     target_server = HTTPServer(("127.0.0.1", 0), Target)
     target_port = target_server.server_address[1]
-    target_thread = threading.Thread(target=target_server.handle_request, daemon=True)
+    target_thread = threading.Thread(
+        target=target_server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+    )
     target_thread.start()
 
     class Redirector(BaseHTTPRequestHandler):
@@ -157,7 +159,9 @@ def test_fetch_local_does_not_follow_redirects():
 
     redirect_server = HTTPServer(("127.0.0.1", 0), Redirector)
     redirect_port = redirect_server.server_address[1]
-    redirect_thread = threading.Thread(target=redirect_server.handle_request, daemon=True)
+    redirect_thread = threading.Thread(
+        target=redirect_server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+    )
     redirect_thread.start()
 
     try:
@@ -167,5 +171,57 @@ def test_fetch_local_does_not_follow_redirects():
         assert "%E7" not in str(info.value)
         assert target_hits == []
     finally:
+        redirect_server.shutdown()
+        target_server.shutdown()
+        redirect_thread.join(timeout=2)
+        target_thread.join(timeout=2)
+        assert not redirect_thread.is_alive()
+        assert not target_thread.is_alive()
         redirect_server.server_close()
         target_server.server_close()
+
+
+@pytest.mark.parametrize("code", [301, 302, 303, 307, 308])
+def test_fetch_local_refuses_non_http_redirect_without_leaking_location_query(code):
+    class Redirector(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            self.send_response(code)
+            self.send_header("Location", "file:///etc/hosts?secret=%E7%A7%98%E5%AF%86")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    redirect_server = HTTPServer(("127.0.0.1", 0), Redirector)
+    redirect_port = redirect_server.server_address[1]
+    redirect_thread = threading.Thread(
+        target=redirect_server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+    )
+    redirect_thread.start()
+
+    try:
+        with pytest.raises(net.FetchError) as info:
+            net.fetch_local(f"http://127.0.0.1:{redirect_port}/audio_query?text=%E7%A7%98%E5%AF%86", timeout=2)
+        assert info.value.status == code
+        assert "file://" not in str(info.value)
+        assert "secret=" not in str(info.value)
+        assert "%E7" not in str(info.value)
+    finally:
+        redirect_server.shutdown()
+        redirect_thread.join(timeout=2)
+        assert not redirect_thread.is_alive()
+        redirect_server.server_close()
+
+
+def test_http_error_response_is_closed(monkeypatch):
+    fp = io.BytesIO(b"error body")
+
+    def urlopen(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 302, "Found", {}, fp)
+
+    monkeypatch.setattr(net.urllib.request, "urlopen", urlopen)
+    with pytest.raises(net.FetchError) as info:
+        net.fetch("https://example.invalid/x")
+    assert info.value.status == 302
+    assert fp.closed

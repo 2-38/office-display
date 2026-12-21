@@ -20,6 +20,13 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
+    def http_error_302(self, req, fp, code, msg, headers):
+        # Refuse redirects before stdlib inspects Location (which would quote
+        # non-HTTP Location URLs, including query strings, in HTTPError.reason).
+        raise urllib.error.HTTPError(req.full_url, code, msg, headers, fp)
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
 
 # Loopback requests (speech, VOICEVOX) never go through a proxy or follow redirects.
 _LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
@@ -58,7 +65,9 @@ def _read(open_fn, url, timeout, max_bytes, data=None, content_type=None):
         with open_fn(req, timeout=timeout) as resp:
             body = resp.read(max_bytes + 1)
     except urllib.error.HTTPError as exc:
-        raise FetchError(url, exc.code, exc.reason) from None
+        status, reason = exc.code, exc.reason
+        exc.close()
+        raise FetchError(url, status, reason) from None
     except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as exc:
         # HTTPException: IncompleteRead, BadStatusLine, ... are network failures too.
         # The reason is the exception type only: messages may quote the URL.

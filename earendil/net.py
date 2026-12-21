@@ -16,16 +16,24 @@ USER_AGENT = os.environ.get(
 MAX_BYTES = 4 << 20
 TIMEOUT = 20.0
 
-# Loopback requests (speech, VOICEVOX) never go through a proxy.
-_LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+# Loopback requests (speech, VOICEVOX) never go through a proxy or follow redirects.
+_LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
 
 def is_loopback(url):
-    """Whether a URL names this machine: localhost, 127.0.0.0/8 or ::1."""
+    """Whether an HTTP(S) URL names this machine: localhost, 127.0.0.0/8 or ::1."""
     try:
-        host = urllib.parse.urlsplit(url).hostname
+        parsed = urllib.parse.urlsplit(url)
     except ValueError:
         return False
+    if parsed.scheme not in ("http", "https"):
+        return False
+    host = parsed.hostname
     if host == "localhost":
         return True
     try:

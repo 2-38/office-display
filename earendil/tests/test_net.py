@@ -1,5 +1,7 @@
 import http.client
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
+import threading
 import urllib.error
 
 import pytest
@@ -96,7 +98,74 @@ def test_fetch_local_refuses_other_machines(monkeypatch, url):
 
 
 def test_loopback_names():
-    for url in ("http://127.0.0.1:8098/status", "http://localhost:50021", "http://[::1]:1/", "http://127.1.2.3/"):
+    for url in (
+        "http://127.0.0.1:8098/status",
+        "https://127.0.0.1:8098/status",
+        "http://localhost:50021",
+        "http://[::1]:1/",
+        "http://127.1.2.3/",
+    ):
         assert net.is_loopback(url), url
-    for url in ("http://10.0.0.1/", "http://localhost.example.com/", "http://[::2]/", "not a url", "http://[bad/"):
+    for url in (
+        "http://10.0.0.1/",
+        "http://localhost.example.com/",
+        "http://[::2]/",
+        "file://localhost/etc/hosts",
+        "ftp://127.0.0.1/file",
+        "not a url",
+        "http://[bad/",
+    ):
         assert not net.is_loopback(url), url
+
+
+def test_fetch_local_refuses_file_scheme(tmp_path):
+    secret_file = tmp_path / "secret.txt"
+    secret_file.write_text("do-not-read", encoding="utf-8")
+    with pytest.raises(net.FetchError) as info:
+        net.fetch_local(f"file://localhost{secret_file}")
+    assert info.value.status is None
+
+
+def test_fetch_local_does_not_follow_redirects():
+    target_hits = []
+
+    class Target(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            target_hits.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+    target_server = HTTPServer(("127.0.0.1", 0), Target)
+    target_port = target_server.server_address[1]
+    target_thread = threading.Thread(target=target_server.handle_request, daemon=True)
+    target_thread.start()
+
+    class Redirector(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{target_port}/leaked")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    redirect_server = HTTPServer(("127.0.0.1", 0), Redirector)
+    redirect_port = redirect_server.server_address[1]
+    redirect_thread = threading.Thread(target=redirect_server.handle_request, daemon=True)
+    redirect_thread.start()
+
+    try:
+        with pytest.raises(net.FetchError) as info:
+            net.fetch_local(f"http://127.0.0.1:{redirect_port}/audio_query?text=%E7%A7%98%E5%AF%86", timeout=2)
+        assert info.value.status == 302
+        assert "%E7" not in str(info.value)
+        assert target_hits == []
+    finally:
+        redirect_server.server_close()
+        target_server.server_close()

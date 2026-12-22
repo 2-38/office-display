@@ -276,6 +276,9 @@ mod tests {
     }
     #[test]
     fn rejects_arbitrary_paths() {
+        assert!(path_allowed(1, "/photos/a.jpg"));
+        assert!(path_allowed(8099, "/photo/a.jpg"));
+        assert!(!path_allowed(8099, "/photo/a\x7fb.jpg"));
         for path in [
             "http://evil/",
             "/api/photos?q=1",
@@ -284,7 +287,7 @@ mod tests {
             "/photos/a HTTP/1.1",
             "/photos/a\tb.jpg",
             "/photos/a\x00b.jpg",
-            "/photo/a\x7fb.jpg",
+            "/photos/a\x7fb.jpg",
         ] {
             assert_eq!(get(1, path, 100).unwrap_err(), "invalid_request_path", "{path:?}");
         }

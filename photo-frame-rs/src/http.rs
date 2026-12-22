@@ -39,8 +39,8 @@ fn path_allowed(port: u16, path: &str) -> bool {
                 || path.starts_with("/map/")
                 || path.starts_with("/globe/")
                 || path.starts_with("/photo/"))))
-        && path.is_ascii()
-        && !path.contains(['\r', '\n', '?', '#', '\\'])
+        && path.bytes().all(|b| b.is_ascii_graphic())
+        && !path.contains(['?', '#', '\\'])
         && !path.contains("..")
 }
 fn get_with_deadline(
@@ -117,6 +117,17 @@ fn get_with_deadline(
     }
     parse_response(&data, max_body)
 }
+fn valid_header_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(
+                    b,
+                    b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-' | b'.' | b'^'
+                        | b'_' | b'`' | b'|' | b'~'
+                )
+        })
+}
 fn parse_headers(bytes: &[u8]) -> Result<Vec<(String, String)>, &'static str> {
     if bytes.len() > MAX_HEADER_BYTES {
         return Err("headers_too_large");
@@ -138,6 +149,9 @@ fn parse_headers(bytes: &[u8]) -> Result<Vec<(String, String)>, &'static str> {
     let mut headers = Vec::new();
     for line in lines {
         let (k, v) = line.split_once(':').ok_or("invalid_header")?;
+        if !valid_header_name(k) {
+            return Err("invalid_header");
+        }
         if headers
             .iter()
             .any(|(old, _): &(String, String)| old.eq_ignore_ascii_case(k))
@@ -148,7 +162,7 @@ fn parse_headers(bytes: &[u8]) -> Result<Vec<(String, String)>, &'static str> {
     }
     if headers.iter().any(|(k, v)| {
         k.eq_ignore_ascii_case("transfer-encoding")
-            || (k.eq_ignore_ascii_case("content-encoding") && v != "identity")
+            || (k.eq_ignore_ascii_case("content-encoding") && !v.eq_ignore_ascii_case("identity"))
     }) {
         return Err("unsupported_encoding");
     }
@@ -190,6 +204,7 @@ pub fn require_type(response: &Response, allowed: &[&str]) -> Result<(), &'stati
     let mime = response
         .header("content-type")
         .and_then(|s| s.split(';').next())
+        .map(str::trim)
         .ok_or("missing_content_type")?;
     if allowed.iter().any(|a| mime.eq_ignore_ascii_case(a)) {
         Ok(())
@@ -266,8 +281,35 @@ mod tests {
             "/api/photos?q=1",
             "/photos/../x.jpg",
             "/photos/x.jpg\r\n",
+            "/photos/a HTTP/1.1",
+            "/photos/a\tb.jpg",
+            "/photos/a\x00b.jpg",
+            "/photo/a\x7fb.jpg",
         ] {
-            assert_eq!(get(1, path, 100).unwrap_err(), "invalid_request_path");
+            assert_eq!(get(1, path, 100).unwrap_err(), "invalid_request_path", "{path:?}");
         }
+    }
+    #[test]
+    fn rejects_invalid_header_names_and_trims_content_type_parameters() {
+        assert_eq!(
+            parse_headers(b"HTTP/1.1 200 OK\r\nContent-Length : 5").err(),
+            Some("invalid_header")
+        );
+        assert_eq!(
+            parse_headers(b"HTTP/1.1 200 OK\r\n: value").err(),
+            Some("invalid_header")
+        );
+        assert_eq!(
+            parse_headers(b"HTTP/1.1 200 OK\r\nBad Name: 1").err(),
+            Some("invalid_header")
+        );
+        assert!(parse_headers(b"HTTP/1.1 200 OK\r\nContent-Encoding: Identity").is_ok());
+
+        let resp = parse_response(
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/json ; charset=utf-8\r\nContent-Length: 2\r\n\r\n{}",
+            10,
+        )
+        .unwrap();
+        assert_eq!(require_type(&resp, &["application/json"]), Ok(()));
     }
 }
